@@ -4,6 +4,7 @@ from discord.ext import commands
 import os
 import json
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 
@@ -15,7 +16,9 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 # ========== HELPERS ==========
 def hora_mty():
-    return datetime.now().strftime("%d/%m/%Y %H:%M")
+    # Hora real de Monterrey, México
+    ahora = datetime.now(ZoneInfo("America/Monterrey"))
+    return ahora.strftime("%d/%m/%Y %H:%M")
 
 def es_dueno_o_admin(interaction: discord.Interaction):
     if interaction.user.id == interaction.guild.owner_id:
@@ -62,7 +65,7 @@ def get_rol_club_anterior(member: discord.Member, guild_id):
 
 class FichajeView(discord.ui.View):
     def __init__(self, jugador: discord.Member, equipo_rol: discord.Role, solicitante: discord.Member):
-        super().__init__(timeout=86400) # 24h para aceptar
+        super().__init__(timeout=86400)
         self.jugador = jugador
         self.equipo_rol = equipo_rol
         self.solicitante = solicitante
@@ -77,7 +80,6 @@ class FichajeView(discord.ui.View):
             await interaction.response.send_message("Ya se respondió ❌", ephemeral=True)
             return
         self.ya_respondido = True
-
         plazas_antes = len(self.equipo_rol.members)
         if plazas_antes >= MAX_PLANTILLA:
             for child in self.children:
@@ -85,7 +87,6 @@ class FichajeView(discord.ui.View):
             await interaction.response.edit_message(view=self)
             await interaction.followup.send(f"❌ {self.equipo_rol.mention} ya tiene {MAX_PLANTILLA}/{MAX_PLANTILLA} plazas, no se puede fichar.", ephemeral=False)
             return
-
         rol_anterior = get_rol_club_anterior(self.jugador, interaction.guild_id)
         sale_de = "Agente libre"
         if rol_anterior and rol_anterior.id != self.equipo_rol.id:
@@ -98,19 +99,15 @@ class FichajeView(discord.ui.View):
             await interaction.response.send_message("Ya está en ese equipo ❌", ephemeral=True)
             self.ya_respondido = False
             return
-
         try:
             await self.jugador.add_roles(self.equipo_rol, reason="Fichaje Nova Community")
         except Exception as e:
             await interaction.response.send_message(f"Error al dar rol ❌ {e}", ephemeral=True)
             return
-
         plazas_despues = len(self.equipo_rol.members)
-
         for child in self.children:
             child.disabled = True
         await interaction.response.edit_message(view=self)
-
         e = discord.Embed(title="✅ Fichaje confirmado", description=f"{self.jugador.mention} ficha por {self.equipo_rol.mention}", color=discord.Color.green())
         e.add_field(name="Sale de", value=sale_de, inline=False)
         e.add_field(name="Llega a", value=self.equipo_rol.mention, inline=False)
@@ -152,11 +149,37 @@ async def fichaje(interaction: discord.Interaction, jugador: discord.Member, equ
     if len(equipo.members) >= MAX_PLANTILLA:
         await interaction.response.send_message(f"{equipo.mention} ya está lleno {MAX_PLANTILLA}/{MAX_PLANTILLA} ❌", ephemeral=True)
         return
-
     e = discord.Embed(title="Solicitud de fichaje", description=f"{jugador.mention}, {interaction.user.mention} te propone jugar en {equipo.mention}.\n\nAcepta o rechaza con los botones.", color=discord.Color.green())
     e.add_field(name="Equipo", value=equipo.mention, inline=False)
     e.set_footer(text=f"NOVA COMMUNITY | Mercado | {hora_mty()}")
     view = FichajeView(jugador, equipo, interaction.user)
     await interaction.response.send_message(embed=e, view=view)
+
+# ======================================================
+# /DESFICHAJE - HULLY / NOVA COMMUNITY
+# ======================================================
+@bot.tree.command(name="desfichaje", description="Desfichar a un jugador de un equipo")
+@app_commands.describe(jugador="¿A quién quieres desfichar?", equipo="¿De qué equipo? @rol del equipo")
+async def desfichaje(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
+    if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
+        await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede desfichar ❌", ephemeral=True)
+        return
+    if equipo not in jugador.roles:
+        await interaction.response.send_message(f"{jugador.mention} no está en {equipo.mention} ❌", ephemeral=True)
+        return
+    try:
+        await jugador.remove_roles(equipo, reason="Desfichaje Nova Community")
+    except Exception as e:
+        await interaction.response.send_message(f"Error al quitar rol ❌ {e}\nRecuerda que el rol Hully debe estar por encima del rol del equipo.", ephemeral=True)
+        return
+    e = discord.Embed(title="🚨 Desfichaje", description=f"{jugador.mention} fue desfichado de {equipo.mention}.", color=discord.Color.red())
+    e.add_field(name="Desfichado por", value=interaction.user.mention, inline=False)
+    e.add_field(name="Ahora es agente libre.", value=" ", inline=False)
+    e.add_field(name="Jugador", value=jugador.mention, inline=False)
+    e.add_field(name="Equipo", value=equipo.mention, inline=False)
+    e.set_footer(text=f"NOVA COMMUNITY | Desfichaje | {hora_mty()}")
+    if jugador.display_avatar:
+        e.set_thumbnail(url=jugador.display_avatar.url)
+    await interaction.response.send_message(embed=e)
 
 bot.run(TOKEN)
