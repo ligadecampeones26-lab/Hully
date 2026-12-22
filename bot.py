@@ -181,5 +181,97 @@ async def desfichaje(interaction: discord.Interaction, jugador: discord.Member, 
     if jugador.display_avatar:
         e.set_thumbnail(url=jugador.display_avatar.url)
     await interaction.response.send_message(embed=e)
+# ======================================================
+# /DAR-SUB-DT - HULLY / NOVA COMMUNITY
+# ======================================================
+class SubDTView(discord.ui.View):
+    def __init__(self, jugador: discord.Member, equipo_rol: discord.Role):
+        super().__init__(timeout=86400)
+        self.jugador = jugador
+        self.equipo_rol = equipo_rol
+        self.ya_respondido = False
 
+    def get_manager_rol(self, guild):
+        # Busca el rol Manager aunque tenga emojis como 👑 • Manager
+        for rol in guild.roles:
+            if "manager" in rol.name.lower():
+                return rol
+        return None
+
+    @discord.ui.button(label="Aceptar", style=discord.ButtonStyle.success, emoji="✅")
+    async def aceptar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.jugador.id:
+            await interaction.response.send_message("Solo el jugador puede aceptar ❌", ephemeral=True)
+            return
+        if self.ya_respondido:
+            await interaction.response.send_message("Ya se respondió ❌", ephemeral=True)
+            return
+        self.ya_respondido = True
+
+        manager_rol = self.get_manager_rol(interaction.guild)
+        if not manager_rol:
+            await interaction.response.send_message("No encontré el rol Manager ❌ Crea un rol que se llame Manager.", ephemeral=True)
+            return
+
+        # Dar rol Manager + rol del equipo
+        try:
+            await self.jugador.add_roles(manager_rol, self.equipo_rol, reason="Sub-DT Nova Community")
+        except Exception as e:
+            await interaction.response.send_message(f"Error al dar roles ❌ {e}\nRecuerda que el rol Hully debe estar por encima de Manager y del equipo.", ephemeral=True)
+            return
+
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(view=self)
+
+        e = discord.Embed(title="✅ Sub-DT confirmado", description=f"{self.jugador.mention} aceptó ser Sub-DT de {self.equipo_rol.mention}", color=discord.Color.gold())
+        e.add_field(name="Jugador", value=self.jugador.mention, inline=False)
+        e.add_field(name="Equipo", value=self.equipo_rol.mention, inline=False)
+        e.add_field(name="Rol dado", value=manager_rol.mention, inline=False)
+        e.set_footer(text=f"NOVA COMMUNITY | Staff | {hora_mty()}")
+        if self.jugador.display_avatar:
+            e.set_thumbnail(url=self.jugador.display_avatar.url)
+        await interaction.followup.send(embed=e)
+
+    @discord.ui.button(label="Rechazar", style=discord.ButtonStyle.danger, emoji="❌")
+    async def rechazar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.jugador.id:
+            await interaction.response.send_message("Solo el jugador puede rechazar ❌", ephemeral=True)
+            return
+        if self.ya_respondido:
+            await interaction.response.send_message("Ya se respondió ❌", ephemeral=True)
+            return
+        self.ya_respondido = True
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(view=self)
+        e = discord.Embed(title="❌ Solicitud de Sub-DT rechazada", description=f"{self.jugador.mention} rechazó ser Sub-DT de {self.equipo_rol.mention}", color=discord.Color.red())
+        e.set_footer(text=f"NOVA COMMUNITY | Staff | {hora_mty()}")
+        await interaction.followup.send(embed=e)
+
+@bot.tree.command(name="dar-sub-dt", description="Dar Sub-DT a un jugador")
+@app_commands.describe(jugador="¿A quién quieres dar Sub-DT?", equipo="¿Para qué equipo? @rol del equipo")
+async def dar_sub_dt(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
+    if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
+        await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede dar Sub-DT ❌", ephemeral=True)
+        return
+    if jugador.bot:
+        await interaction.response.send_message("No puedes dar Sub-DT a un bot ❌", ephemeral=True)
+        return
+
+    # Buscar rol Manager para mostrarlo en el embed
+    manager_rol = None
+    for rol in interaction.guild.roles:
+        if "manager" in rol.name.lower():
+            manager_rol = rol
+            break
+    manager_text = manager_rol.mention if manager_rol else "Manager"
+
+    e = discord.Embed(title="Solicitud de Sub-DT", description=f"{jugador.mention}, {interaction.user.mention} te propone ser Sub-DT de {equipo.mention}.\n\nAcepta o rechaza con los botones.", color=discord.Color.gold())
+    e.add_field(name="Equipo", value=equipo.mention, inline=False)
+    e.add_field(name="Rol que recibirás", value=manager_text, inline=False)
+    e.set_footer(text=f"NOVA COMMUNITY | Staff | {hora_mty()}")
+    view = SubDTView(jugador, equipo)
+    await interaction.response.send_message(embed=e, view=view)
+    
 bot.run(TOKEN)
