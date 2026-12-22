@@ -16,7 +16,6 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 # ========== HELPERS ==========
 def hora_mty():
-    # Hora real de Monterrey, México
     ahora = datetime.now(ZoneInfo("America/Monterrey"))
     return ahora.strftime("%d/%m/%Y %H:%M")
 
@@ -29,7 +28,7 @@ def es_dueno_o_admin(interaction: discord.Interaction):
             return True
     return False
 
-# ========== CLUBES (para saber de qué equipo sale) ==========
+# ========== CLUBES ==========
 CLUBS_ARCHIVO = "clubs.json"
 def cargar():
     if not os.path.exists(CLUBS_ARCHIVO):
@@ -39,6 +38,23 @@ def cargar():
             return json.load(f)
     except:
         return {}
+
+# ========== MERCADO ==========
+MERCADO_ARCHIVO = "mercado.json"
+def cargar_mercado():
+    if not os.path.exists(MERCADO_ARCHIVO):
+        return {"abierto": True}
+    try:
+        with open(MERCADO_ARCHIVO, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except:
+        return {"abierto": True}
+def guardar_mercado(d):
+    with open(MERCADO_ARCHIVO, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=2)
+
+def mercado_abierto():
+    return cargar_mercado().get("abierto", True)
 
 @bot.event
 async def on_ready():
@@ -50,7 +66,7 @@ async def on_ready():
         print(e)
 
 # ======================================================
-# /FICHAJE - HULLY / NOVA COMMUNITY
+# /FICHAJE
 # ======================================================
 MAX_PLANTILLA = 13
 
@@ -140,6 +156,9 @@ async def fichaje(interaction: discord.Interaction, jugador: discord.Member, equ
     if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede fichar ❌", ephemeral=True)
         return
+    if not mercado_abierto() and not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("🔒 Mercado cerrado. Los DT con rol Manager no pueden usar este comando hasta que se reabra. ❌", ephemeral=True)
+        return
     if jugador.bot:
         await interaction.response.send_message("No puedes fichar a un bot ❌", ephemeral=True)
         return
@@ -156,13 +175,16 @@ async def fichaje(interaction: discord.Interaction, jugador: discord.Member, equ
     await interaction.response.send_message(embed=e, view=view)
 
 # ======================================================
-# /DESFICHAJE - HULLY / NOVA COMMUNITY
+# /DESFICHAJE
 # ======================================================
 @bot.tree.command(name="desfichaje", description="Desfichar a un jugador de un equipo")
 @app_commands.describe(jugador="¿A quién quieres desfichar?", equipo="¿De qué equipo? @rol del equipo")
 async def desfichaje(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
     if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede desfichar ❌", ephemeral=True)
+        return
+    if not mercado_abierto() and not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("🔒 Mercado cerrado. Los DT con rol Manager no pueden usar este comando hasta que se reabra. ❌", ephemeral=True)
         return
     if equipo not in jugador.roles:
         await interaction.response.send_message(f"{jugador.mention} no está en {equipo.mention} ❌", ephemeral=True)
@@ -181,8 +203,9 @@ async def desfichaje(interaction: discord.Interaction, jugador: discord.Member, 
     if jugador.display_avatar:
         e.set_thumbnail(url=jugador.display_avatar.url)
     await interaction.response.send_message(embed=e)
+
 # ======================================================
-# /DAR-SUB-DT - HULLY / NOVA COMMUNITY
+# /DAR-SUB-DT
 # ======================================================
 class SubDTView(discord.ui.View):
     def __init__(self, jugador: discord.Member, equipo_rol: discord.Role):
@@ -192,7 +215,6 @@ class SubDTView(discord.ui.View):
         self.ya_respondido = False
 
     def get_manager_rol(self, guild):
-        # Busca el rol Manager aunque tenga emojis como 👑 • Manager
         for rol in guild.roles:
             if "manager" in rol.name.lower():
                 return rol
@@ -207,23 +229,18 @@ class SubDTView(discord.ui.View):
             await interaction.response.send_message("Ya se respondió ❌", ephemeral=True)
             return
         self.ya_respondido = True
-
         manager_rol = self.get_manager_rol(interaction.guild)
         if not manager_rol:
-            await interaction.response.send_message("No encontré el rol Manager ❌ Crea un rol que se llame Manager.", ephemeral=True)
+            await interaction.response.send_message("No encontré el rol Manager ❌", ephemeral=True)
             return
-
-        # Dar rol Manager + rol del equipo
         try:
             await self.jugador.add_roles(manager_rol, self.equipo_rol, reason="Sub-DT Nova Community")
         except Exception as e:
-            await interaction.response.send_message(f"Error al dar roles ❌ {e}\nRecuerda que el rol Hully debe estar por encima de Manager y del equipo.", ephemeral=True)
+            await interaction.response.send_message(f"Error al dar roles ❌ {e}", ephemeral=True)
             return
-
         for child in self.children:
             child.disabled = True
         await interaction.response.edit_message(view=self)
-
         e = discord.Embed(title="✅ Sub-DT confirmado", description=f"{self.jugador.mention} aceptó ser Sub-DT de {self.equipo_rol.mention}", color=discord.Color.gold())
         e.add_field(name="Jugador", value=self.jugador.mention, inline=False)
         e.add_field(name="Equipo", value=self.equipo_rol.mention, inline=False)
@@ -255,23 +272,46 @@ async def dar_sub_dt(interaction: discord.Interaction, jugador: discord.Member, 
     if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede dar Sub-DT ❌", ephemeral=True)
         return
+    if not mercado_abierto() and not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("🔒 Mercado cerrado. Los DT con rol Manager no pueden usar este comando hasta que se reabra. ❌", ephemeral=True)
+        return
     if jugador.bot:
         await interaction.response.send_message("No puedes dar Sub-DT a un bot ❌", ephemeral=True)
         return
-
-    # Buscar rol Manager para mostrarlo en el embed
     manager_rol = None
     for rol in interaction.guild.roles:
         if "manager" in rol.name.lower():
             manager_rol = rol
             break
     manager_text = manager_rol.mention if manager_rol else "Manager"
-
     e = discord.Embed(title="Solicitud de Sub-DT", description=f"{jugador.mention}, {interaction.user.mention} te propone ser Sub-DT de {equipo.mention}.\n\nAcepta o rechaza con los botones.", color=discord.Color.gold())
     e.add_field(name="Equipo", value=equipo.mention, inline=False)
     e.add_field(name="Rol que recibirás", value=manager_text, inline=False)
     e.set_footer(text=f"NOVA COMMUNITY | Staff | {hora_mty()}")
     view = SubDTView(jugador, equipo)
     await interaction.response.send_message(embed=e, view=view)
-    
+
+# ======================================================
+# /MERCADO-CERRADO / /MERCADO-ABIERTO
+# ======================================================
+@bot.tree.command(name="mercado-cerrado", description="Cerrar el mercado de fichajes")
+async def mercado_cerrado(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño y ADMIN ❌", ephemeral=True)
+        return
+    guardar_mercado({"abierto": False})
+    e = discord.Embed(title="🔒 Mercado cerrado", description="Se cerró el mercado de fichajes. Hasta que reabra no se pueden pedir fichajes ni nacionalizaciones. La organización avisará cuando vuelva a abrir.", color=discord.Color.red())
+    e.set_footer(text=f"NOVA COMMUNITY | Mercado | {hora_mty()}")
+    await interaction.response.send_message(content="@everyone", embed=e)
+
+@bot.tree.command(name="mercado-abierto", description="Abrir el mercado de fichajes")
+async def mercado_abierto_cmd(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño y ADMIN ❌", ephemeral=True)
+        return
+    guardar_mercado({"abierto": True})
+    e = discord.Embed(title="✅ Mercado abierto", description="Se abrió el mercado de fichajes. Ya se pueden pedir fichajes y nacionalizaciones. Los DT con rol Manager ya pueden usar /fichaje, /desfichaje y /dar-sub-dt.", color=discord.Color.green())
+    e.set_footer(text=f"NOVA COMMUNITY | Mercado | {hora_mty()}")
+    await interaction.response.send_message(content="@everyone", embed=e)
+
 bot.run(TOKEN)
