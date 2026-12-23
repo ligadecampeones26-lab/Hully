@@ -80,7 +80,7 @@ async def on_ready():
 # ======================================================
 # /FICHAJE
 # ======================================================
-MAX_PLANTILLA = 13
+MAX_PLANTILLA = 14
 
 def get_rol_club_anterior(member: discord.Member, guild_id):
     data = cargar()
