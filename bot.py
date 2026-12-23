@@ -279,7 +279,8 @@ class SubDTView(discord.ui.View):
         await interaction.followup.send(embed=e)
 
 @bot.tree.command(name="dar-sub-dt", description="Dar Sub-DT a un jugador")
-@app_commands.describe(jugador="¿A quién quieres dar Sub-DT?", equipo="¿Para qué equipo? @rol del equipo")equipo: discord.Role):
+@app_commands.describe(jugador="¿A quién quieres dar Sub-DT?", equipo="¿Para qué equipo? @rol del equipo")
+async def dar_sub_dt(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
     if not es_dueno_o_admin(interaction) and not tiene_rol_clave(interaction.user) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede dar Sub-DT ❌", ephemeral=True)
         return
