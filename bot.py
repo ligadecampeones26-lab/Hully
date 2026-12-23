@@ -18,13 +18,25 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 def hora_mty():
     ahora = datetime.now(ZoneInfo("America/Monterrey"))
     return ahora.strftime("%d/%m/%Y %H:%M")
+def tiene_rol_clave(member):
+    claves = ["admin", "co owner", "co-owner", "coowner", "owner", "dueño", "dueno", "manager"]
+    for rol in member.roles:
+        nombre = rol.name.lower()
+        if any(c in nombre for c in claves):
+            return True
+        limpio = "".join(c for c in nombre if c.isalpha())
+        if limpio == "dt" or nombre.strip().endswith(" dt") or "・dt" in nombre or "• dt" in nombre:
+            return True
+    return False
 
 def es_dueno_o_admin(interaction: discord.Interaction):
     if interaction.user.id == interaction.guild.owner_id:
         return True
-    for nombre_rol in ["ADMIN", "Admin", "admin"]:
-        rol = discord.utils.get(interaction.guild.roles, name=nombre_rol)
-        if rol and rol in interaction.user.roles:
+    if interaction.user.guild_permissions.administrator:
+        return True
+    claves = ["admin", "co owner", "co-owner", "coowner", "owner", "dueño", "dueno"]
+    for rol in interaction.user.roles:
+        if any(c in rol.name.lower() for c in claves):
             return True
     return False
 
@@ -153,7 +165,7 @@ class FichajeView(discord.ui.View):
 @bot.tree.command(name="fichaje", description="Proponer fichaje a un jugador")
 @app_commands.describe(jugador="¿A quién quieres fichar?", equipo="¿Para qué equipo? @rol del equipo")
 async def fichaje(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
-    if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
+    if not es_dueno_o_admin(interaction) and not tiene_rol_clave(interaction.user) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede fichar ❌", ephemeral=True)
         return
     if not mercado_abierto() and not es_dueno_o_admin(interaction):
@@ -180,7 +192,7 @@ async def fichaje(interaction: discord.Interaction, jugador: discord.Member, equ
 @bot.tree.command(name="desfichaje", description="Desfichar a un jugador de un equipo")
 @app_commands.describe(jugador="¿A quién quieres desfichar?", equipo="¿De qué equipo? @rol del equipo")
 async def desfichaje(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
-    if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
+    if not es_dueno_o_admin(interaction) and not tiene_rol_clave(interaction.user) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede desfichar ❌", ephemeral=True)
         return
     if not mercado_abierto() and not es_dueno_o_admin(interaction):
@@ -267,9 +279,8 @@ class SubDTView(discord.ui.View):
         await interaction.followup.send(embed=e)
 
 @bot.tree.command(name="dar-sub-dt", description="Dar Sub-DT a un jugador")
-@app_commands.describe(jugador="¿A quién quieres dar Sub-DT?", equipo="¿Para qué equipo? @rol del equipo")
-async def dar_sub_dt(interaction: discord.Interaction, jugador: discord.Member, equipo: discord.Role):
-    if not es_dueno_o_admin(interaction) and equipo not in interaction.user.roles:
+@app_commands.describe(jugador="¿A quién quieres dar Sub-DT?", equipo="¿Para qué equipo? @rol del equipo")equipo: discord.Role):
+    if not es_dueno_o_admin(interaction) and not tiene_rol_clave(interaction.user) and equipo not in interaction.user.roles:
         await interaction.response.send_message("Solo Dueño, ADMIN o alguien del equipo puede dar Sub-DT ❌", ephemeral=True)
         return
     if not mercado_abierto() and not es_dueno_o_admin(interaction):
