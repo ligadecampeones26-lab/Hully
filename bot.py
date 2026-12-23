@@ -615,6 +615,7 @@ async def actualizar_inscripcion(guild):
         pass
 
 def procesar_escudo(datos):
+    from collections import deque
     img = Image.open(io.BytesIO(datos)).convert("RGBA")
     # Si ya trae fondo transparente, se deja así
     if img.getextrema()[3][0] < 250:
@@ -622,14 +623,29 @@ def procesar_escudo(datos):
         img.save(salida, format="PNG")
         salida.seek(0)
         return salida, img
-    # Quita el fondo del color de las esquinas
-    fondo = img.getpixel((0, 0))[:3]
+    # Solo quita el fondo conectado a las orillas, no el de adentro del escudo
+    ancho, alto = img.size
     pixeles = img.load()
-    for y in range(img.height):
-        for x in range(img.width):
-            r, g, b, a = pixeles[x, y]
-            if abs(r-fondo[0]) < 35 and abs(g-fondo[1]) < 35 and abs(b-fondo[2]) < 35:
-                pixeles[x, y] = (r, g, b, 0)
+    fondo = img.getpixel((0, 0))[:3]
+    visitados = set()
+    cola = deque()
+    for x in range(ancho):
+        cola.append((x, 0)); cola.append((x, alto - 1))
+    for y in range(alto):
+        cola.append((0, y)); cola.append((ancho - 1, y))
+    while cola:
+        x, y = cola.popleft()
+        if (x, y) in visitados or x < 0 or y < 0 or x >= ancho or y >= alto:
+            continue
+        visitados.add((x, y))
+        r, g, b, a = pixeles[x, y]
+        if abs(r-fondo[0]) < 40 and abs(g-fondo[1]) < 40 and abs(b-fondo[2]) < 40:
+            pixeles[x, y] = (r, g, b, 0)
+            cola.extend([(x+1, y), (x-1, y), (x, y+1), (x, y-1)])
+    # Recorta lo transparente que sobra
+    caja = img.getbbox()
+    if caja:
+        img = img.crop(caja)
     salida = io.BytesIO()
     img.save(salida, format="PNG")
     salida.seek(0)
