@@ -500,5 +500,78 @@ Después se revela el **Top 5**, luego el **4, 3, 2** y al final **el ganador**.
     e = discord.Embed(title="⭐ Mecánica Balón de Oro", description=texto, color=discord.Color.purple())
     e.set_footer(text=f"NOVA COMMUNITY | Balón de Oro | {hora_mty()}")
     await interaction.response.send_message(embed=e)
+# ======================================================
+# /FINALIZAR-TOPS
+# ======================================================
+PREMIOS_TOPS = {
+    "goles": ("Golden Boy", "máximo goleador", "goles", "🔥"),
+    "asistencias": ("Playmaker", "máximo asistidor", "asistencias", "🎯"),
+    "tackles": ("Top Tackler", "máximo en tackles", "tackles", "🛡️"),
+    "saves": ("Guante de Oro", "máximo en saves", "saves", "🧤"),
+}
+
+def buscar_miembro(guild, nombre):
+    for m in guild.members:
+        if nombre.lower() in [m.name.lower(), m.display_name.lower()]:
+            return m
+    for m in guild.members:
+        if nombre.lower() in m.display_name.lower() or nombre.lower() in m.name.lower():
+            return m
+    return None
+
+@bot.tree.command(name="finalizar-tops", description="Finalizar tops, dar roles de premio y anunciar ganadores")
+async def finalizar_tops(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño, Co Owner y ADMIN ❌", ephemeral=True)
+        return
+    await interaction.response.defer()
+
+    # Detecta la season del nombre del server: S1, S2, S3...
+    match = re.search(r"\bS(\d+)\b", interaction.guild.name, re.IGNORECASE)
+    season = f"S{match.group(1)}" if match else "S1"
+
+    data = cargar_stats().get(str(interaction.guild.id), {}).get("jugadores", {})
+    if not data:
+        await interaction.followup.send("No hay stats registradas ❌", ephemeral=True)
+        return
+
+    for tipo, (premio, descripcion, etiqueta, emoji) in PREMIOS_TOPS.items():
+        lista = sorted(data.values(), key=lambda j: j.get(tipo, 0), reverse=True)
+        lista = [j for j in lista if j.get(tipo, 0) > 0]
+        if not lista:
+            continue
+        ganador = lista[0]
+        miembro = buscar_miembro(interaction.guild, ganador["nombre"])
+        mencion = miembro.mention if miembro else f"**{ganador['nombre']}**"
+
+        # Crea el rol si no existe, ej: S1・Golden Boy
+        nombre_rol = f"{season}・{premio}"
+        rol = discord.utils.get(interaction.guild.roles, name=nombre_rol)
+        if not rol:
+            try:
+                rol = await interaction.guild.create_role(name=nombre_rol, color=discord.Color.gold(), reason=f"Premio {premio} {season} Nova League")
+            except Exception as e:
+                await interaction.followup.send(f"No pude crear el rol {nombre_rol} ❌ {e}\nRevisa que Hully tenga Manage Roles y esté arriba.", ephemeral=True)
+                continue
+        if miembro:
+            try:
+                await miembro.add_roles(rol, reason=f"Premio {premio} {season}")
+            except:
+                pass
+
+        siguen = ""
+        if len(lista) > 1:
+            partes = [f"{j['nombre']} ({j.get(tipo,0)})" for j in lista[1:3]]
+            siguen = f"\nLe siguen {' y '.join(partes)}."
+
+        mensaje = (
+            f"## {emoji} {premio} · Nova League {season}\n"
+            f"{mencion} es el **{descripcion}** de la Nova League {season} con **{ganador.get(tipo,0)} {etiqueta}**. "
+            f"Se lleva el rol **{rol.mention}** {emoji}"
+            f"{siguen}"
+        )
+        await interaction.followup.send(mensaje)
+
+    await interaction.followup.send(f"✅ Tops finalizados {season}. Ya se crearon los roles y se anunciaron los ganadores.")
 
 bot.run(TOKEN)
