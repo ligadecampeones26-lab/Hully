@@ -738,5 +738,28 @@ async def lista(interaction: discord.Interaction):
     e = discord.Embed(title="📋 Clubes inscritos", description="\n\n".join(lineas), color=discord.Color.purple())
     e.set_footer(text=f"NOVA COMMUNITY | Nova League | {hora_mty()}")
     await interaction.response.send_message(embed=e)
+@bot.tree.command(name="reiniciar-lista", description="Reiniciar la lista de clubes desde 0")
+async def reiniciar_lista(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño, Founder y Admin ❌", ephemeral=True)
+        return
+    data = cargar()
+    servidor = data.setdefault(str(interaction.guild.id), {"clubes": []})
+    servidor["clubes"] = []
+    guardar_clubes(data)
+    await actualizar_inscripcion(interaction.guild)
+    await interaction.response.send_message("🗑️ Lista reiniciada desde 0 ✅", ephemeral=True)
+
+@bot.tree.command(name="reiniciar-inscripcion", description="Reiniciar la inscripción de clubes desde 0")
+async def reiniciar_inscripcion(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño, Founder y Admin ❌", ephemeral=True)
+        return
+    data = cargar()
+    servidor = data.setdefault(str(interaction.guild.id), {"clubes": []})
+    servidor["clubes"] = []
+    guardar_clubes(data)
+    await actualizar_inscripcion(interaction.guild)
+    await interaction.response.send_message("🗑️ Inscripción reiniciada desde 0/12 ✅", ephemeral=True)
 
 bot.run(TOKEN)
