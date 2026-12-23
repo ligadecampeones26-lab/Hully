@@ -18,8 +18,8 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 def hora_mty():
     ahora = datetime.now(ZoneInfo("America/Monterrey"))
     return ahora.strftime("%d/%m/%Y %H:%M")
-def tiene_rol_clave(member):
-    claves = ["admin", "co owner", "co-owner", "coowner", "owner", "dueño", "dueno", "manager"]
+def tiene_rol_clave(member):    
+    claves = ["admin", "founder", "co owner", "co-owner", "coowner", "owner", "dueño", "dueno", "manager"]
     for rol in member.roles:
         nombre = rol.name.lower()
         if any(c in nombre for c in claves):
