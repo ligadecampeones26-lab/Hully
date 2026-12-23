@@ -313,5 +313,192 @@ async def mercado_abierto_cmd(interaction: discord.Interaction):
     e = discord.Embed(title="✅ Mercado abierto", description="Se abrió el mercado de fichajes. Ya se pueden pedir fichajes y nacionalizaciones. Los DT con rol Manager ya pueden usar /fichaje, /desfichaje y /dar-sub-dt.", color=discord.Color.green())
     e.set_footer(text=f"NOVA COMMUNITY | Mercado | {hora_mty()}")
     await interaction.response.send_message(content="@everyone", embed=e)
+# ======================================================
+# TOPS - NOVA LEAGUE
+# ======================================================
+import re
+STATS_ARCHIVO = "stats.json"
+def cargar_stats():
+    if not os.path.exists(STATS_ARCHIVO):
+        return {}
+    try:
+        with open(STATS_ARCHIVO, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except:
+        return {}
+def guardar_stats(d):
+    with open(STATS_ARCHIVO, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=2, ensure_ascii=False)
+
+def emoji_equipo(guild, nombre):
+    # Busca al miembro por nombre escrito
+    miembro = None
+    for m in guild.members:
+        if nombre.lower() in [m.name.lower(), m.display_name.lower()]:
+            miembro = m
+            break
+    if not miembro:
+        for m in guild.members:
+            if nombre.lower() in m.display_name.lower() or nombre.lower() in m.name.lower():
+                miembro = m
+                break
+    if not miembro:
+        return "⚽"
+    # Revisa sus roles de arriba a abajo, saltando ADMIN/Manager/@everyone
+    for rol in reversed(miembro.roles):
+        if rol.name == "@everyone" or "admin" in rol.name.lower() or "manager" in rol.name.lower():
+            continue
+        # 1. Emoji pegado al inicio del nombre del rol, ej: 🔴 Liverpool
+        match = re.match(r"^([^\w\s]+)\s*", rol.name)
+        if match and any(ord(c) > 8000 for c in match.group(1)):
+            return match.group(1).strip()
+        # 2. Emoji del server con nombre parecido al rol o al canal del equipo
+        limpio = re.sub(r"[^a-z0-9]", "", rol.name.lower())
+        for emoji in guild.emojis:
+            if re.sub(r"[^a-z0-9]", "", emoji.name.lower()) in limpio or limpio in re.sub(r"[^a-z0-9]", "", emoji.name.lower()):
+                return str(emoji)
+        for canal in guild.channels:
+            if limpio and limpio in re.sub(r"[^a-z0-9]", "", canal.name.lower()):
+                match2 = re.match(r"^([^\w\s]+)", canal.name)
+                if match2 and any(ord(c) > 8000 for c in match2.group(1)):
+                    return match2.group(1).strip()
+    return "⚽"
+
+TOPS_INFO = {
+    "goles": ("⚽ Top Goles", "goles"),
+    "asistencias": ("🎯 Top Asistencias", "asistencias"),
+    "tackles": ("🛡️ Top Tackles", "tackles"),
+    "puntos": ("⭐ Top Puntos", "puntos"),
+    "saves": ("🧤 Top Saves", "saves"),
+}
+MEDALLAS = ["🥇","🥈","🥉","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"]
+
+def embed_top(guild, tipo):
+    titulo, etiqueta = TOPS_INFO[tipo]
+    data = cargar_stats().get(str(guild.id), {}).get("jugadores", {})
+    lista = sorted(data.values(), key=lambda j: j.get(tipo, 0), reverse=True)
+    lista = [j for j in lista if j.get(tipo, 0) > 0][:10]
+    lineas = []
+    for i, j in enumerate(lista):
+        lineas.append(f"{MEDALLAS[i]} {j.get('emoji','⚽')} **{j['nombre']}** | {j.get(tipo,0)} {etiqueta}")
+    if not lineas:
+        lineas = ["Todavía no hay stats registradas."]
+    e = discord.Embed(title=titulo, description="**Nova League**\n\n" + "\n".join(lineas), color=discord.Color.green())
+    e.set_footer(text=f"NOVA COMMUNITY | Tops | {hora_mty()}")
+    return e
+
+async def actualizar_tops(guild):
+    data = cargar_stats()
+    mensajes = data.get(str(guild.id), {}).get("mensajes", {})
+    for tipo, info in mensajes.items():
+        try:
+            canal = guild.get_channel(info["canal_id"])
+            if canal:
+                msg = await canal.fetch_message(info["mensaje_id"])
+                await msg.edit(embed=embed_top(guild, tipo))
+        except:
+            pass
+
+async def mandar_top(interaction, tipo):
+    await interaction.response.send_message(embed=embed_top(interaction.guild, tipo))
+    msg = await interaction.original_response()
+    data = cargar_stats()
+    servidor = data.setdefault(str(interaction.guild.id), {"jugadores": {}, "mensajes": {}})
+    servidor.setdefault("mensajes", {})[tipo] = {"canal_id": interaction.channel.id, "mensaje_id": msg.id}
+    guardar_stats(data)
+
+@bot.tree.command(name="top-goles", description="Top goles Nova League")
+async def top_goles(interaction: discord.Interaction):
+    await mandar_top(interaction, "goles")
+
+@bot.tree.command(name="top-asistencias", description="Top asistencias Nova League")
+async def top_asistencias(interaction: discord.Interaction):
+    await mandar_top(interaction, "asistencias")
+
+@bot.tree.command(name="top-tackles", description="Top tackles Nova League")
+async def top_tackles(interaction: discord.Interaction):
+    await mandar_top(interaction, "tackles")
+
+@bot.tree.command(name="top-puntos", description="Top puntos Nova League")
+async def top_puntos(interaction: discord.Interaction):
+    await mandar_top(interaction, "puntos")
+
+@bot.tree.command(name="top-saves", description="Top saves Nova League")
+async def top_saves(interaction: discord.Interaction):
+    await mandar_top(interaction, "saves")
+
+@bot.tree.command(name="registrar-stats", description="Registrar stats de un jugador, se suman")
+@app_commands.describe(nombre="Nombre del jugador, escrito por ti", goles="Goles a sumar", asistencias="Asistencias a sumar", tackles="Tackles a sumar", saves="Saves a sumar", puntos="Puntos a sumar")
+async def registrar_stats(interaction: discord.Interaction, nombre: str, goles: int = 0, asistencias: int = 0, tackles: int = 0, saves: int = 0, puntos: int = 0):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño y ADMIN ❌", ephemeral=True)
+        return
+    data = cargar_stats()
+    servidor = data.setdefault(str(interaction.guild.id), {"jugadores": {}, "mensajes": {}})
+    jugadores = servidor.setdefault("jugadores", {})
+    clave = nombre.lower()
+    if clave not in jugadores:
+        jugadores[clave] = {"nombre": nombre, "goles": 0, "asistencias": 0, "tackles": 0, "saves": 0, "puntos": 0, "emoji": "⚽"}
+    j = jugadores[clave]
+    j["nombre"] = nombre
+    j["goles"] += goles
+    j["asistencias"] += asistencias
+    j["tackles"] += tackles
+    j["saves"] += saves
+    j["puntos"] += puntos
+    j["emoji"] = emoji_equipo(interaction.guild, nombre)
+    guardar_stats(data)
+    await actualizar_tops(interaction.guild)
+    e = discord.Embed(title="✅ Stats registradas", description=f"{j['emoji']} **{nombre}** | {j['goles']} goles | {j['asistencias']} asistencias | {j['tackles']} tackles | {j['saves']} saves | {j['puntos']} puntos", color=discord.Color.green())
+    e.set_footer(text=f"NOVA COMMUNITY | Tops | {hora_mty()}")
+    await interaction.response.send_message(embed=e, ephemeral=True)
+
+@bot.tree.command(name="reiniciar-tops", description="Borrar todas las stats de los tops")
+async def reiniciar_tops(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño y ADMIN ❌", ephemeral=True)
+        return
+    data = cargar_stats()
+    mensajes = data.get(str(interaction.guild.id), {}).get("mensajes", {})
+    data[str(interaction.guild.id)] = {"jugadores": {}, "mensajes": mensajes}
+    guardar_stats(data)
+    await actualizar_tops(interaction.guild)
+    await interaction.response.send_message("🗑️ Tops reiniciados, se borraron todas las stats ✅", ephemeral=True)
+
+# ======================================================
+# /MECANICA-BALON-DE-ORO
+# ======================================================
+@bot.tree.command(name="mecanica-balon-de-oro", description="Mecánica Balón de Oro")
+async def mecanica_balon_de_oro(interaction: discord.Interaction):
+    texto = """**Sistema de puntos**
+Así se ganan los puntos para el Balón de Oro:
+
+🏆 **Tops**
+**1er lugar** de un top = **10 puntos**
+**2do lugar** = **7 puntos**
+**3er lugar** = **5 puntos**
+
+Osea, entre más tops lideres, más puntos sumas.
+
+⭐ **MVP del partido**
+Ser el MVP del partido = **5 puntos**
+
+🔥 **Mejor jugador de una final**
+Ser el mejor jugador de una final = **5 puntos**
+
+🏆 **Títulos**
+Ganar la **Liga** = **10 puntos**
+Ganar la **Champions** = **10 puntos**
+
+🗳️ **Ganador de la votación**
+Ganar la votación = **20 puntos**
+
+📋 **Nominados**
+Se anuncian los **10 nominados** al Balón de Oro.
+
+Después se revela el **Top 5**, luego el **4, 3, 2** y al final **el ganador**."""
+    e = discord.Embed(title="⭐ Mecánica Balón de Oro", description=texto, color=discord.Color.purple())
+    e.set_footer(text=f"NOVA COMMUNITY | Balón de Oro | {hora_mty()}")
+    await interaction.response.send_message(embed=e)
 
 bot.run(TOKEN)
