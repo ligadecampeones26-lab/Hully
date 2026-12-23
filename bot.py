@@ -720,7 +720,7 @@ class NombreClubModal(discord.ui.Modal, title="Inscribir Club"):
         guardar_clubes(data)
         await actualizar_inscripcion(interaction.guild)
 
-        e = discord.Embed(title="✅ Club inscrito", description=f"**{nombre_club}** {rol_equipo.mention}\nDT: {interaction.user.mention}", color=discord.Color.purple())
+        e = discord.Embed(title="✅ Club inscrito", description=f"{emoji_equipo or ''} **{nombre_club}** {rol_equipo.mention}\nDT: {interaction.user.mention}", color=discord.Color.purple())
         e.set_image(url="attachment://escudo.png")
         e.set_footer(text=f"NOVA COMMUNITY | Inscripción | {hora_mty()}")
         await interaction.channel.send(embed=e, file=discord.File(escudo_png, filename="escudo.png"))
