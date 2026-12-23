@@ -702,9 +702,21 @@ class NombreClubModal(discord.ui.Modal, title="Inscribir Club"):
         roles_dar = [rol_equipo] + ([rol_manager] if rol_manager else [])
         await interaction.user.add_roles(*roles_dar, reason="DT club inscrito")
 
+                # Crea el emoji del equipo con el escudo sin fondo
+        emoji_equipo = None
+        try:
+            img_emoji = img.copy()
+            img_emoji.thumbnail((128, 128))
+            buffer_emoji = io.BytesIO()
+            img_emoji.save(buffer_emoji, format="PNG")
+            nombre_emoji = re.sub(r"[^a-zA-Z0-9_]", "_", nombre_club)[:32]
+            emoji_equipo = await interaction.guild.create_custom_emoji(name=nombre_emoji, image=buffer_emoji.getvalue(), reason="Escudo club Nova League")
+        except Exception as e:
+            print(f"No pude crear emoji: {e}")
+
         data = cargar()
         servidor = data.setdefault(str(interaction.guild.id), {"clubes": []})
-        servidor.setdefault("clubes", []).append({"nombre": nombre_club, "rol_id": rol_equipo.id, "dt_id": interaction.user.id})
+        servidor.setdefault("clubes", []).append({"nombre": nombre_club, "rol_id": rol_equipo.id, "dt_id": interaction.user.id, "emoji": str(emoji_equipo) if emoji_equipo else ""})
         guardar_clubes(data)
         await actualizar_inscripcion(interaction.guild)
 
