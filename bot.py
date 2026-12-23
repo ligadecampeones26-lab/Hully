@@ -585,5 +585,158 @@ async def finalizar_tops(interaction: discord.Interaction):
         await interaction.followup.send(mensaje)
 
     await interaction.followup.send(f"✅ Tops finalizados {season}. Ya se crearon los roles y se anunciaron los ganadores.")
+# ======================================================
+# /INSCRIPCION-CLUBES y /LISTA
+# ======================================================
+import io
+from PIL import Image
+
+def guardar_clubes(d):
+    with open(CLUBS_ARCHIVO, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=2, ensure_ascii=False)
+
+def embed_inscripcion(guild):
+    data = cargar()
+    clubes = data.get(str(guild.id), {}).get("clubes", [])
+    e = discord.Embed(title="Inscribir Club", description=f"Presiona el boton de abajo y sigue las instrucciones para registrar tu club en Nova League.\n\nClubes inscritos: {len(clubes)}/12", color=discord.Color.purple())
+    e.set_footer(text=f"NOVA COMMUNITY | Inscripción | {hora_mty()}")
+    return e
+
+async def actualizar_inscripcion(guild):
+    data = cargar()
+    info = data.get(str(guild.id), {}).get("inscripcion")
+    if not info:
+        return
+    try:
+        canal = guild.get_channel(info["canal_id"])
+        msg = await canal.fetch_message(info["mensaje_id"])
+        await msg.edit(embed=embed_inscripcion(guild), view=InscribirClubView())
+    except:
+        pass
+
+def procesar_escudo(datos):
+    img = Image.open(io.BytesIO(datos)).convert("RGBA")
+    # Si ya trae fondo transparente, se deja así
+    if img.getextrema()[3][0] < 250:
+        salida = io.BytesIO()
+        img.save(salida, format="PNG")
+        salida.seek(0)
+        return salida, img
+    # Quita el fondo del color de las esquinas
+    fondo = img.getpixel((0, 0))[:3]
+    pixeles = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = pixeles[x, y]
+            if abs(r-fondo[0]) < 35 and abs(g-fondo[1]) < 35 and abs(b-fondo[2]) < 35:
+                pixeles[x, y] = (r, g, b, 0)
+    salida = io.BytesIO()
+    img.save(salida, format="PNG")
+    salida.seek(0)
+    return salida, img
+
+def color_dominante(img):
+    chica = img.resize((50, 50))
+    colores = {}
+    for r, g, b, a in chica.getdata():
+        if a < 128 or (r > 240 and g > 240 and b > 240) or (r < 15 and g < 15 and b < 15):
+            continue
+        clave = (r//32*32, g//32*32, b//32*32)
+        colores[clave] = colores.get(clave, 0) + 1
+    if not colores:
+        return discord.Color.purple()
+    r, g, b = max(colores, key=colores.get)
+    return discord.Color.from_rgb(r, g, b)
+
+class NombreClubModal(discord.ui.Modal, title="Inscribir Club"):
+    nombre = discord.ui.TextInput(label="Nombre del club", placeholder="Ej: Barcelona", max_length=50)
+    async def on_submit(self, interaction: discord.Interaction):
+        nombre_club = str(self.nombre).strip()
+        data = cargar()
+        clubes = data.get(str(interaction.guild.id), {}).get("clubes", [])
+        if len(clubes) >= 12:
+            await interaction.response.send_message("Ya están los 12/12 clubes ❌", ephemeral=True)
+            return
+        if any(c["nombre"].lower() == nombre_club.lower() for c in clubes):
+            await interaction.response.send_message("Ese club ya está inscrito ❌", ephemeral=True)
+            return
+        await interaction.response.send_message(f"📸 **{nombre_club}**, ahora manda tu foto del escudo en este mismo chat. Tienes 2 minutos.", ephemeral=True)
+
+        def check(m):
+            return m.author.id == interaction.user.id and m.channel.id == interaction.channel.id and len(m.attachments) > 0
+        try:
+            mensaje = await bot.wait_for("message", check=check, timeout=120)
+        except:
+            await interaction.followup.send("Se acabó el tiempo, vuelve a picarle al botón ❌", ephemeral=True)
+            return
+
+        datos = await mensaje.attachments[0].read()
+        try:
+            escudo_png, img = procesar_escudo(datos)
+        except:
+            await interaction.followup.send("Esa imagen no la pude leer, manda un PNG o JPG ❌", ephemeral=True)
+            return
+
+        # Crea rol del equipo con color del escudo
+        rol_equipo = discord.utils.get(interaction.guild.roles, name=nombre_club)
+        if not rol_equipo:
+            rol_equipo = await interaction.guild.create_role(name=nombre_club, color=color_dominante(img), mentionable=True, reason="Club inscrito Nova League")
+        # Rol Manager exacto como el de tu foto
+        rol_manager = discord.utils.get(interaction.guild.roles, name="Manager")
+        roles_dar = [rol_equipo] + ([rol_manager] if rol_manager else [])
+        await interaction.user.add_roles(*roles_dar, reason="DT club inscrito")
+
+        data = cargar()
+        servidor = data.setdefault(str(interaction.guild.id), {"clubes": []})
+        servidor.setdefault("clubes", []).append({"nombre": nombre_club, "rol_id": rol_equipo.id, "dt_id": interaction.user.id})
+        guardar_clubes(data)
+        await actualizar_inscripcion(interaction.guild)
+
+        e = discord.Embed(title="✅ Club inscrito", description=f"**{nombre_club}** {rol_equipo.mention}\nDT: {interaction.user.mention}", color=discord.Color.purple())
+        e.set_image(url="attachment://escudo.png")
+        e.set_footer(text=f"NOVA COMMUNITY | Inscripción | {hora_mty()}")
+        await interaction.channel.send(embed=e, file=discord.File(escudo_png, filename="escudo.png"))
+
+class InscribirClubView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+    @discord.ui.button(label="Inscribir Club", style=discord.ButtonStyle.success, custom_id="inscribir_club")
+    async def inscribir(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(NombreClubModal())
+
+@bot.tree.command(name="inscripcion-clubes", description="Abrir inscripción de clubes Nova League")
+async def inscripcion_clubes(interaction: discord.Interaction):
+    if not es_dueno_o_admin(interaction):
+        await interaction.response.send_message("Solo Dueño, Founder y Admin ❌", ephemeral=True)
+        return
+    await interaction.response.send_message(embed=embed_inscripcion(interaction.guild), view=InscribirClubView())
+    msg = await interaction.original_response()
+    data = cargar()
+    servidor = data.setdefault(str(interaction.guild.id), {"clubes": []})
+    servidor["inscripcion"] = {"canal_id": interaction.channel.id, "mensaje_id": msg.id}
+    guardar_clubes(data)
+
+@bot.tree.command(name="lista", description="Lista de clubes inscritos y sus DT")
+async def lista(interaction: discord.Interaction):
+    data = cargar()
+    clubes = data.get(str(interaction.guild.id), {}).get("clubes", [])
+    rol_manager = discord.utils.get(interaction.guild.roles, name="Manager")
+    lineas = []
+    for i, club in enumerate(clubes, start=1):
+        rol = interaction.guild.get_role(club.get("rol_id", 0))
+        if not rol:
+            rol = discord.utils.get(interaction.guild.roles, name=club["nombre"])
+        mencion_rol = rol.mention if rol else f"**{club['nombre']}**"
+        # DT = los del rol del equipo que también tengan Manager
+        dts = []
+        if rol and rol_manager:
+            dts = [m.mention for m in rol.members if rol_manager in m.roles]
+        texto_dt = ", ".join(dts) if dts else "Sin DT"
+        lineas.append(f"**{i}.** {mencion_rol}\nDT: {texto_dt}")
+    if not lineas:
+        lineas = ["Todavía no hay clubes inscritos."]
+    e = discord.Embed(title="📋 Clubes inscritos", description="\n\n".join(lineas), color=discord.Color.purple())
+    e.set_footer(text=f"NOVA COMMUNITY | Nova League | {hora_mty()}")
+    await interaction.response.send_message(embed=e)
 
 bot.run(TOKEN)
