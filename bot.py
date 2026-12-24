@@ -848,7 +848,7 @@ async def boosters(interaction: discord.Interaction):
     )
     embed.set_image(url="attachment://boosters.png")
     embed.set_footer(text="Nova League | Boosters")
-    file = discord.File("boosters.png", filename="boosters.png")
+    file = discord.File("IMG-20261224-WA6757.jpg", filename="boosters.png")
     await interaction.response.send_message(embed=embed, file=file, view=BoosterView())
 
 bot.run(TOKEN)
