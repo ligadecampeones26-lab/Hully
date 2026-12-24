@@ -1002,7 +1002,7 @@ async def on_raw_reaction_add(payload):
             await msg_tabla.edit(attachments=[dibujar_tabla(d)])
         except Exception as e:
             print("No pude editar tabla:", e)
-@bot.tree.command(name="registrar", description="Registra un equipo en la tabla")
+@bot.tree.command(name="registrar_escudo", description="Registra un equipo en la tabla")
 @app_commands.describe(emoji="Emoji del equipo", nombre="Nombre del equipo")
 @app_commands.default_permissions(administrator=True)
 async def registrar(interaction: discord.Interaction, emoji: str, nombre: str):
