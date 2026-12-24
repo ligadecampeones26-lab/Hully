@@ -1124,38 +1124,6 @@ async def actualizar_jornadas():
         except:
             pass
 
-@bot.tree.command(name="registrar", description="Registra un equipo en la tabla")
-@app_commands.describe(emoji="Emoji del equipo", nombre="Nombre del equipo")
-@app_commands.default_permissions(administrator=True)
-async def registrar(interaction: discord.Interaction, emoji: str, nombre: str):
-    m = re.search(r"<a?:\w+:(\d+)>", emoji)
-    if not m:
-        await interaction.response.send_message("❌ Manda un emoji personalizado del server, no uno normal.", ephemeral=True)
-        return
-    await interaction.response.defer(ephemeral=True)
-    d = load_tabla()
-    equipo(d, nombre.strip().upper(), m.group(1))
-    save_tabla(d)
-    await actualizar_tabla_msg()
-    await actualizar_jornadas()
-    await interaction.followup.send(f"✅ {emoji} **{nombre.strip().upper()}** registrado en la tabla.", ephemeral=True)
-
-@bot.tree.command(name="registrar_jornadas", description="Registra un equipo para las jornadas")
-@app_commands.describe(emoji="Emoji del equipo", nombre="Nombre del equipo")
-@app_commands.default_permissions(administrator=True)
-async def registrar_jornadas(interaction: discord.Interaction, emoji: str, nombre: str):
-    m = re.search(r"<a?:\w+:(\d+)>", emoji)
-    if not m:
-        await interaction.response.send_message("❌ Manda un emoji personalizado del server.", ephemeral=True)
-        return
-    await interaction.response.defer(ephemeral=True)
-    d = load_tabla()
-    equipo(d, nombre.strip().upper(), m.group(1))
-    save_tabla(d)
-    await actualizar_tabla_msg()
-    await actualizar_jornadas()
-    await interaction.followup.send(f"✅ {emoji} **{nombre.strip().upper()}** registrado. Van {len(d['equipos'])}/12 equipos.", ephemeral=True)
-
 import random
 _cache_escudos = {}
 
