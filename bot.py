@@ -870,7 +870,7 @@ def equipo(d, nombre, emoji_id=None):
 
 def dibujar_tabla(d):
     equipos = sorted(d["equipos"].items(), key=lambda x: (-x[1]["pts"], -(x[1]["gf"]-x[1]["ga"]), -x[1]["gf"]))
-    W, fila = 1250, 72
+    W, fila = 1320, 72
     H = 300 + max(len(equipos), 1) * fila + 40
     img = Image.new("RGB", (W, H), (35, 8, 70))
     dr = ImageDraw.Draw(img)
@@ -904,7 +904,11 @@ def dibujar_tabla(d):
         x_nombre = 140
         if e.get("emoji"):
             try:
-                data = urllib.request.urlopen(f"https://cdn.discordapp.com/emojis/{e['emoji']}.png", timeout=5).read()
+                req = urllib.request.Request(
+                    f"https://cdn.discordapp.com/emojis/{e['emoji']}.png?size=128",
+                    headers={"User-Agent": "Mozilla/5.0"}
+                )
+                data = urllib.request.urlopen(req, timeout=5).read()
                 escudo = Image.open(io.BytesIO(data)).convert("RGBA").resize((48, 48))
                 img.paste(escudo, (140, y), escudo)
                 x_nombre = 205
