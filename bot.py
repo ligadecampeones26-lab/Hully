@@ -789,5 +789,66 @@ async def reiniciar_inscripcion(interaction: discord.Interaction):
     guardar_clubes(data)
     await actualizar_inscripcion(interaction.guild)
     await interaction.response.send_message("🗑️ Inscripción reiniciada desde 0/12 ✅", ephemeral=True)
+BOOSTER_FILE = "booster_roles.json"
+
+def load_boosters():
+    return json.load(open(BOOSTER_FILE)) if os.path.exists(BOOSTER_FILE) else {}
+
+def save_boosters(data):
+    json.dump(data, open(BOOSTER_FILE, "w"))
+
+class BoosterModal(discord.ui.Modal, title="Tu rol personalizado"):
+    nombre = discord.ui.TextInput(label="Nombre del rol", max_length=30)
+    color = discord.ui.TextInput(label="Color HEX, ejemplo: #9B30FF", max_length=7)
+    icono = discord.ui.TextInput(label="Emoji de icono (opcional)", required=False, max_length=2)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not interaction.user.premium_since:
+            return await interaction.response.send_message("❌ Solo los que mejoren el servidor pueden usar esto.", ephemeral=True)
+        try:
+            colour = discord.Colour(int(self.color.value.replace("#", ""), 16))
+        except:
+            return await interaction.response.send_message("❌ Color mal puesto. Ejemplo: `#9B30FF`", ephemeral=True)
+
+        data = load_boosters()
+        key = f"{interaction.guild.id}:{interaction.user.id}"
+        role = interaction.guild.get_role(data.get(key, 0))
+        kwargs = dict(name=self.nombre.value, colour=colour, reason="Rol booster")
+        if self.icono.value:
+            kwargs["unicode_emoji"] = self.icono.value
+
+        if role:
+            await role.edit(**kwargs)
+        else:
+            role = await interaction.guild.create_role(**kwargs)
+            await interaction.user.add_roles(role)
+            data[key] = role.id
+            save_boosters(data)
+
+        pos = min(interaction.user.top_role.position + 1, interaction.guild.me.top_role.position - 1)
+        await role.edit(position=max(pos, 1))
+        await interaction.response.send_message(f"✅ Listo, tu rol es {role.mention}", ephemeral=True)
+
+class BoosterView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Crear o editar mi rol", style=discord.ButtonStyle.primary, custom_id="boosters:rol")
+    async def boton(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.user.premium_since:
+            return await interaction.response.send_message("❌ Solo los **boosters** pueden usar este botón 💜", ephemeral=True)
+        await interaction.response.send_modal(BoosterModal())
+
+@bot.tree.command(name="boosters", description="Rol personalizado para boosters")
+async def boosters(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="🎨 Tu rol personalizado",
+        description="Ponle **nombre, color e icono** a tu propio rol. Se coloca justo encima del más alto que tengas, así que se ve su color.\n\n**Cómo se usa**\nPulsa el botón y rellena el formulario. Si ya tienes un rol, lo edita.\n\n**Quién puede**\nSolo los **boosters** del servidor. Si todavía no has boosteado, no podrás crearlo.",
+        colour=0x9B30FF
+    )
+    embed.set_image(url="attachment://boosters.png")
+    embed.set_footer(text="Nova League | Boosters")
+    file = discord.File("boosters.png", filename="boosters.png")
+    await interaction.response.send_message(embed=embed, file=file, view=BoosterView())
 
 bot.run(TOKEN)
