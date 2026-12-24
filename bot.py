@@ -1021,5 +1021,213 @@ async def registrar(interaction: discord.Interaction, emoji: str, nombre: str):
         except:
             pass
     await interaction.response.send_message(f"✅ {emoji} **{nombre.strip().upper()}** registrado en la tabla.", ephemeral=True)
+import random
+_cache_escudos = {}
+
+def escudo_img(emoji_id, size=34):
+    if not emoji_id:
+        return None
+    if emoji_id in _cache_escudos:
+        return _cache_escudos[emoji_id].resize((size, size))
+    try:
+        req = urllib.request.Request(
+            f"https://cdn.discordapp.com/emojis/{emoji_id}.png?size=128",
+            headers={"User-Agent": "Mozilla/5.0"}
+        )
+        data = urllib.request.urlopen(req, timeout=5).read()
+        img = Image.open(io.BytesIO(data)).convert("RGBA")
+        _cache_escudos[emoji_id] = img
+        return img.resize((size, size))
+    except:
+        return None
+
+def hacer_jornadas(equipos):
+    lista = equipos[:]
+    if len(lista) % 2:
+        lista.append(None)
+    jornadas = []
+    for _ in range(len(lista) - 1):
+        jornada = []
+        for i in range(len(lista) // 2):
+            a, b = lista[i], lista[-(i + 1)]
+            if a and b:
+                jornada.append((a, b))
+        jornadas.append(jornada)
+        lista = [lista[0]] + [lista[-1]] + lista[1:-1]
+    return jornadas[:11]
+
+def dibujar_jornadas(d):
+    equipos = list(d["equipos"].values())
+    jornadas = hacer_jornadas(equipos)
+    W, H = 1600, 1900
+    img = Image.new("RGB", (W, H), (25, 5, 70))
+    dr = ImageDraw.Draw(img, "RGBA")
+    for y in range(H):
+        c = int(70 - 45 * y / H)
+        dr.line([(0, y), (W, y)], fill=(c // 2, 5, c + 40))
+    random.seed(7)
+    for _ in range(350):
+        x, y, r = random.randint(0, W), random.randint(0, H), random.randint(1, 3)
+        dr.ellipse([x-r, y-r, x+r, y+r], fill=(255, 255, 255, random.randint(90, 255)))
+        if r == 3:
+            dr.line([(x-9, y), (x+9, y)], fill=(255,255,255,140), width=1)
+            dr.line([(x, y-9), (x, y+9)], fill=(255,255,255,140), width=1)
+    bw, bh, gap_x, gap_y = 750, 285, 40, 28
+    for idx, jornada in enumerate(jornadas):
+        col = 0 if idx < 6 else 1
+        row = idx if idx < 6 else idx - 6
+        x = 30 + col * (bw + gap_x)
+        y = 35 + row * (bh + gap_y)
+        dr.rounded_rectangle([x, y+18, x+bw, y+bh], radius=22, fill=(8, 10, 45, 235), outline=(110, 170, 255), width=3)
+        titulo = f"JORNADA {idx+1}"
+        tw = dr.textlength(titulo, font=fuente(30, True))
+        dr.rounded_rectangle([x+bw/2-tw/2-35, y, x+bw/2+tw/2+35, y+48], radius=24, fill=(8, 10, 45), outline=(110, 170, 255), width=3)
+        dr.text((x+bw/2, y+24), titulo, font=fuente(30, True), fill="white", anchor="mm")
+        for j, (a, b) in enumerate(jornada[:6]):
+            my = y + 78 + j * 36
+            for e, ex in [(a, x+22), (b, x+bw//2+55)]:
+                esc = escudo_img(e.get("emoji"))
+                if esc:
+                    img.paste(esc, (ex, my-17), esc)
+                dr.text((ex+44, my), e["nombre"][:19], font=fuente(23, True), fill="white", anchor="lm")
+            res = d.get("resultados_jornadas", {})
+            if f"{a['nombre']}|{b['nombre']}" in res:
+                centro, color = res[f"{a['nombre']}|{b['nombre']}"], (255, 215, 0)
+            elif f"{b['nombre']}|{a['nombre']}" in res:
+                g = res[f"{b['nombre']}|{a['nombre']}"].split(" - ")
+                centro, color = f"{g[1]} - {g[0]}", (255, 215, 0)
+            else:
+                centro, color = "vs", (180, 200, 255)
+            dr.text((x+bw//2, my), centro, font=fuente(22, True), fill=color, anchor="mm")
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    buf.seek(0)
+    return discord.File(buf, "jornadas.png")
+
+async def actualizar_tabla_msg():
+    d = load_tabla()
+    if d.get("canal") and d.get("mensaje"):
+        try:
+            canal = bot.get_channel(d["canal"])
+            msg = await canal.fetch_message(d["mensaje"])
+            await msg.edit(attachments=[dibujar_tabla(d)])
+        except:
+            pass
+
+async def actualizar_jornadas():
+    d = load_tabla()
+    if d.get("jornadas_canal") and d.get("jornadas_mensaje"):
+        try:
+            canal = bot.get_channel(d["jornadas_canal"])
+            msg = await canal.fetch_message(d["jornadas_mensaje"])
+            await msg.edit(attachments=[dibujar_jornadas(d)])
+        except:
+            pass
+
+@bot.tree.command(name="registrar", description="Registra un equipo en la tabla")
+@app_commands.describe(emoji="Emoji del equipo", nombre="Nombre del equipo")
+@app_commands.default_permissions(administrator=True)
+async def registrar(interaction: discord.Interaction, emoji: str, nombre: str):
+    m = re.search(r"<a?:\w+:(\d+)>", emoji)
+    if not m:
+        await interaction.response.send_message("❌ Manda un emoji personalizado del server, no uno normal.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    d = load_tabla()
+    equipo(d, nombre.strip().upper(), m.group(1))
+    save_tabla(d)
+    await actualizar_tabla_msg()
+    await actualizar_jornadas()
+    await interaction.followup.send(f"✅ {emoji} **{nombre.strip().upper()}** registrado en la tabla.", ephemeral=True)
+
+@bot.tree.command(name="registrar_jornadas", description="Registra un equipo para las jornadas")
+@app_commands.describe(emoji="Emoji del equipo", nombre="Nombre del equipo")
+@app_commands.default_permissions(administrator=True)
+async def registrar_jornadas(interaction: discord.Interaction, emoji: str, nombre: str):
+    m = re.search(r"<a?:\w+:(\d+)>", emoji)
+    if not m:
+        await interaction.response.send_message("❌ Manda un emoji personalizado del server.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    d = load_tabla()
+    equipo(d, nombre.strip().upper(), m.group(1))
+    save_tabla(d)
+    await actualizar_tabla_msg()
+    await actualizar_jornadas()
+    await interaction.followup.send(f"✅ {emoji} **{nombre.strip().upper()}** registrado. Van {len(d['equipos'])}/12 equipos.", ephemeral=True)
+
+@bot.tree.command(name="generar_jornadas", description="Genera las 11 jornadas")
+@app_commands.default_permissions(administrator=True)
+async def generar_jornadas(interaction: discord.Interaction):
+    d = load_tabla()
+    if len(d["equipos"]) < 2:
+        await interaction.response.send_message("❌ Primero registra equipos con /registrar_jornadas", ephemeral=True)
+        return
+    await interaction.response.defer()
+    msg = await interaction.followup.send(file=dibujar_jornadas(d), wait=True)
+    d["jornadas_canal"] = msg.channel.id
+    d["jornadas_mensaje"] = msg.id
+    save_tabla(d)
+
+@bot.tree.command(name="cambiar_equipo", description="Cambia un equipo por otro nuevo")
+@app_commands.describe(viejo="Nombre del equipo que se va", emoji="Emoji del equipo nuevo", nombre="Nombre del equipo nuevo")
+@app_commands.default_permissions(administrator=True)
+async def cambiar_equipo(interaction: discord.Interaction, viejo: str, emoji: str, nombre: str):
+    m = re.search(r"<a?:\w+:(\d+)>", emoji)
+    if not m:
+        await interaction.response.send_message("❌ Manda un emoji personalizado del server.", ephemeral=True)
+        return
+    viejo, nombre = viejo.strip().upper(), nombre.strip().upper()
+    d = load_tabla()
+    if viejo not in d["equipos"]:
+        await interaction.response.send_message(f"❌ No encontré a **{viejo}**. Escríbelo igualito a como está registrado.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    nuevos = {}
+    for k, v in d["equipos"].items():
+        if k == viejo:
+            v = dict(v)
+            v["nombre"], v["emoji"] = nombre, m.group(1)
+            nuevos[nombre] = v
+        else:
+            nuevos[k] = v
+    d["equipos"] = nuevos
+    res = {}
+    for k, v in d.get("resultados_jornadas", {}).items():
+        res[k.replace(viejo, nombre)] = v
+    d["resultados_jornadas"] = res
+    save_tabla(d)
+    await actualizar_tabla_msg()
+    await actualizar_jornadas()
+    await interaction.followup.send(f"✅ **{viejo}** salió, entró {emoji} **{nombre}** con sus mismos puntos y su mismo lugar en jornadas.", ephemeral=True)
+
+@bot.event
+async def on_reaction_add(reaction, user):
+    if user.bot or str(reaction.emoji) != "⭐":
+        return
+    msg = reaction.message
+    if "resultado" not in msg.channel.name.lower():
+        return
+    if not msg.guild.get_member(user.id).guild_permissions.administrator:
+        return
+    texto = msg.content or ""
+    for emb in msg.embeds:
+        texto += f" {emb.title or ''} {emb.description or ''}"
+        for f in emb.fields:
+            texto += f" {f.name} {f.value}"
+    texto = texto.upper()
+    d = load_tabla()
+    encontrados = sorted(
+        [n for n in d["equipos"] if n in texto],
+        key=lambda n: texto.index(n)
+    )
+    marcador = re.search(r"(\d+)\s*[-:]\s*(\d+)", texto)
+    if len(encontrados) < 2 or not marcador:
+        return
+    a, b = encontrados[0], encontrados[1]
+    d.setdefault("resultados_jornadas", {})[f"{a}|{b}"] = f"{marcador.group(1)} - {marcador.group(2)}"
+    save_tabla(d)
+    await msg.add_reaction("⭐")
+    await actualizar_jornadas()
 
 bot.run(TOKEN)
