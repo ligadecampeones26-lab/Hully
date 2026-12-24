@@ -998,5 +998,24 @@ async def on_raw_reaction_add(payload):
             await msg_tabla.edit(attachments=[dibujar_tabla(d)])
         except Exception as e:
             print("No pude editar tabla:", e)
+@bot.tree.command(name="registrar", description="Registra un equipo en la tabla")
+@app_commands.describe(emoji="Emoji del equipo", nombre="Nombre del equipo")
+@app_commands.default_permissions(administrator=True)
+async def registrar(interaction: discord.Interaction, emoji: str, nombre: str):
+    m = re.search(r"<a?:\w+:(\d+)>", emoji)
+    if not m:
+        await interaction.response.send_message("❌ Manda un emoji personalizado del server, no uno normal.", ephemeral=True)
+        return
+    d = load_tabla()
+    equipo(d, nombre.strip().upper(), m.group(1))
+    save_tabla(d)
+    if d["canal"] and d["mensaje"]:
+        try:
+            canal = bot.get_channel(d["canal"])
+            msg = await canal.fetch_message(d["mensaje"])
+            await msg.edit(attachments=[dibujar_tabla(d)])
+        except:
+            pass
+    await interaction.response.send_message(f"✅ {emoji} **{nombre.strip().upper()}** registrado en la tabla.", ephemeral=True)
 
 bot.run(TOKEN)
