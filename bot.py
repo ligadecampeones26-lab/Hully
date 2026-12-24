@@ -5,6 +5,8 @@ import os
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import re, io, urllib.request
+from PIL import Image, ImageDraw, ImageFont
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 
@@ -850,5 +852,149 @@ async def boosters(interaction: discord.Interaction):
     embed.set_footer(text="Nova League | Boosters")
     file = discord.File("IMG-20261224-WA6757.jpg", filename="boosters.png")
     await interaction.response.send_message(embed=embed, file=file, view=BoosterView())
+TABLA_FILE = "tabla.json"
+
+def load_tabla():
+    if os.path.exists(TABLA_FILE):
+        return json.load(open(TABLA_FILE))
+    return {"equipos": {}, "procesados": [], "canal": None, "mensaje": None}
+
+def save_tabla(d):
+    json.dump(d, open(TABLA_FILE, "w"))
+
+def equipo(d, nombre, emoji_id=None):
+    e = d["equipos"].setdefault(nombre, {"pj":0,"w":0,"d":0,"l":0,"gf":0,"ga":0,"pts":0,"racha":[],"emoji":emoji_id})
+    if emoji_id:
+        e["emoji"] = emoji_id
+    return e
+
+def dibujar_tabla(d):
+    equipos = sorted(d["equipos"].items(), key=lambda x: (-x[1]["pts"], -(x[1]["gf"]-x[1]["ga"]), -x[1]["gf"]))
+    W, fila = 1250, 72
+    H = 300 + max(len(equipos), 1) * fila + 40
+    img = Image.new("RGB", (W, H), (35, 8, 70))
+    dr = ImageDraw.Draw(img)
+    for y in range(H):
+        dr.line([(0, y), (W, y)], fill=(35 + int(60*y/H), 8, 70 + int(80*y/H)))
+
+    def font(s):
+        try:
+            return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", s)
+        except:
+            return ImageFont.load_default()
+
+    dr.text((60, 35), "NOVA LEAGUE", font=font(82), fill="white")
+    dr.text((63, 130), "Temporada 1", font=font(38), fill=(220, 180, 255))
+
+    cols = [("POS",55),("CLUB",140),("PJ",600),("PG",665),("PE",730),("PP",795),("GF",860),("GC",925),("DG",990),("PTS",1060),("RACHA",1145)]
+    y = 215
+    dr.rounded_rectangle([40, y-12, W-40, y+48], 18, fill=(90, 30, 160))
+    for t, x in cols:
+        dr.text((x, y), t, font=font(26), fill="white")
+    y += 70
+
+    if not equipos:
+        dr.text((60, y), "Todavia no hay resultados", font=font(34), fill="white")
+
+    for i, (nombre, e) in enumerate(equipos, 1):
+        dr.rounded_rectangle([40, y-8, W-40, y+52], 16, fill=(55,18,105) if i % 2 else (75,25,135))
+        dr.text((65, y+5), str(i), font=font(32), fill="white")
+        x_nombre = 140
+        if e.get("emoji"):
+            try:
+                data = urllib.request.urlopen(f"https://cdn.discordapp.com/emojis/{e['emoji']}.png", timeout=5).read()
+                escudo = Image.open(io.BytesIO(data)).convert("RGBA").resize((48, 48))
+                img.paste(escudo, (140, y), escudo)
+                x_nombre = 205
+            except:
+                pass
+        dr.text((x_nombre, y+5), nombre[:20], font=font(30), fill="white")
+        gd = e["gf"] - e["ga"]
+        vals = [(e["pj"],600),(e["w"],665),(e["d"],730),(e["l"],795),(e["gf"],860),(e["ga"],925),(f"+{gd}" if gd > 0 else gd,990),(e["pts"],1060)]
+        for v, x in vals:
+            dr.text((x, y+5), str(v), font=font(30), fill="white")
+        for j, r in enumerate(e["racha"][-5:]):
+            c = (40,220,90) if r == "W" else (240,60,60) if r == "L" else (180,180,180)
+            dr.ellipse([1145+j*20, y+14, 1159+j*20, y+28], fill=c)
+        y += fila
+
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    buf.seek(0)
+    return discord.File(buf, filename="tabla.png")
+
+@bot.tree.command(name="tabla", description="Tabla de Nova League")
+async def tabla(interaction: discord.Interaction):
+    d = load_tabla()
+    await interaction.response.send_message(file=dibujar_tabla(d))
+    msg = await interaction.original_response()
+    d["canal"], d["mensaje"] = msg.channel.id, msg.id
+    save_tabla(d)
+
+reiniciar = app_commands.Group(name="reiniciar", description="Reiniciar cosas")
+
+@reiniciar.command(name="tabla", description="Borra la tabla y la deja en 0")
+@app_commands.default_permissions(administrator=True)
+async def reiniciar_tabla(interaction: discord.Interaction):
+    d = load_tabla()
+    d["equipos"] = {}
+    d["procesados"] = []
+    save_tabla(d)
+    if d["canal"] and d["mensaje"]:
+        try:
+            canal = bot.get_channel(d["canal"])
+            msg = await canal.fetch_message(d["mensaje"])
+            await msg.edit(attachments=[dibujar_tabla(d)])
+        except:
+            pass
+    await interaction.response.send_message("✅ Tabla reiniciada. Sin equipos, todo en 0.", ephemeral=True)
+
+bot.tree.add_command(reiniciar)
+
+@bot.event
+async def on_raw_reaction_add(payload):
+    if str(payload.emoji) != "💀" or payload.user_id == bot.user.id:
+        return
+    canal = bot.get_channel(payload.channel_id)
+    if not canal or "resultados" not in canal.name:
+        return
+    miembro = canal.guild.get_member(payload.user_id)
+    if not miembro or not miembro.guild_permissions.administrator:
+        return
+    d = load_tabla()
+    if payload.message_id in d["procesados"]:
+        return
+    msg = await canal.fetch_message(payload.message_id)
+    score = re.search(r"(\d+)\s*-\s*(\d+)", msg.content)
+    stads = re.findall(r"STADS\s+(.+?)\s*(?:<a?:\w+:(\d+)>)?\s*$", msg.content, re.M)
+    if not score or len(stads) < 2:
+        return
+    (n1, em1), (n2, em2) = stads[0], stads[1]
+    g1, g2 = int(score.group(1)), int(score.group(2))
+    e1 = equipo(d, n1.strip(), em1 or None)
+    e2 = equipo(d, n2.strip(), em2 or None)
+    for e, gf, ga in [(e1, g1, g2), (e2, g2, g1)]:
+        e["pj"] += 1
+        e["gf"] += gf
+        e["ga"] += ga
+    if g1 > g2:
+        e1["w"] += 1; e1["pts"] += 3; e1["racha"].append("W")
+        e2["l"] += 1; e2["racha"].append("L")
+    elif g2 > g1:
+        e2["w"] += 1; e2["pts"] += 3; e2["racha"].append("W")
+        e1["l"] += 1; e1["racha"].append("L")
+    else:
+        for e in (e1, e2):
+            e["d"] += 1; e["pts"] += 1; e["racha"].append("D")
+    d["procesados"].append(payload.message_id)
+    save_tabla(d)
+    await msg.add_reaction("💀")
+    if d["canal"] and d["mensaje"]:
+        try:
+            canal_tabla = bot.get_channel(d["canal"])
+            msg_tabla = await canal_tabla.fetch_message(d["mensaje"])
+            await msg_tabla.edit(attachments=[dibujar_tabla(d)])
+        except Exception as e:
+            print("No pude editar tabla:", e)
 
 bot.run(TOKEN)
