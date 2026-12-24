@@ -878,10 +878,12 @@ def dibujar_tabla(d):
         dr.line([(0, y), (W, y)], fill=(35 + int(60*y/H), 8, 70 + int(80*y/H)))
 
     def font(s):
-        try:
-            return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", s)
-        except:
-            return ImageFont.load_default()
+        if not os.path.exists("Anton.ttf"):
+            urllib.request.urlretrieve(
+                "https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf",
+                "Anton.ttf"
+            )
+        return ImageFont.truetype("Anton.ttf", s)
 
     dr.text((60, 35), "NOVA LEAGUE", font=font(82), fill="white")
     dr.text((63, 130), "Temporada 1", font=font(38), fill=(220, 180, 255))
