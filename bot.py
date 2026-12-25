@@ -1160,7 +1160,7 @@ def hacer_jornadas(equipos):
     return jornadas[:11]
 
 def dibujar_jornadas(d):
-    equipos = list(d["equipos"].values())
+    equipos = [{"nombre": k, **v} for k, v in d["equipos"].items()]
     jornadas = hacer_jornadas(equipos)
     W, H = 1600, 1900
     img = Image.new("RGB", (W, H), (25, 5, 70))
